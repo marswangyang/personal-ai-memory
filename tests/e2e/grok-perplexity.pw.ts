@@ -107,7 +107,7 @@ test("Perplexity keeps Recall in the localized action row as the draft changes",
     expect(await left(mic)).toBeLessThan(await left(count));
     expect(await left(recall)).toBeLessThan(await left(row.getByLabel("使用語音模式")));
     await editor.fill("lighthouse");
-    await expect.poll(() => left(recall)).toBeLessThan(await left(mic));
+    await expect.poll(async () => (await left(recall)) < (await left(mic))).toBe(true);
     await expect(row.locator("button").nth(1)).toHaveText("Recall");
     await editor.fill("");
     await expect(row.locator("button").nth(1)).toHaveText("Mic");
