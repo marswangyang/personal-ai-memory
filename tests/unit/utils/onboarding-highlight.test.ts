@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   startOnboardingHighlight,
   stopOnboardingHighlight,
+  watchOnboardingStep3,
 } from '../../../src/utils/onboarding-highlight'
 
 beforeEach(() => {
@@ -155,4 +156,14 @@ describe('stopOnboardingHighlight', () => {
   it('does not throw when the button is not in the DOM (no-op)', () => {
     expect(() => stopOnboardingHighlight('non-existent-btn')).not.toThrow()
   })
+})
+
+it('cancels a pending highlight when the user advances before Recall appears', async () => {
+  watchOnboardingStep3('late-recall')
+  const listener = vi.mocked(chrome.storage.onChanged.addListener).mock.lastCall![0]
+  listener({ onboarding_step3_active: { newValue: true } }, 'local')
+  listener({ onboarding_step3_active: { newValue: false } }, 'local')
+  addButton('late-recall')
+  await new Promise(resolve => setTimeout(resolve, 10))
+  expect(document.getElementById('ai-memory-onboarding-overlay')).toBeNull()
 })

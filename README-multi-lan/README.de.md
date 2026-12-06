@@ -194,7 +194,7 @@ Diese Erweiterung fängt deine KI-Gespräche ab. Hier ist genau, was sie tut und
 | Wo werden Daten gespeichert? | **Nur im lokalen IndexedDB des Browsers** (`AIMemoryDB`) — verlässt niemals dein Gerät |
 | Sendet sie Netzwerkanfragen? | **Nur einmal** — um das ONNX-Embedding-Modell beim ersten Start herunterzuladen. Gesprächsdaten werden niemals hochgeladen. |
 | Können Webseiten meine Erinnerungen sehen? | Nein. Daten sind im Erweiterungsspeicher isoliert, für Seitenscripts unzugänglich. |
-| Kann ich meine Daten löschen? | Ja — Soft-Löschen einzelner Einträge aus dem schwebenden Panel, oder vollständiges Löschen über DevTools → IndexedDB. |
+| Kann ich meine Daten löschen? | Mit × in der Erinnerungsliste entfernst du einen Eintrag. Wenn du den ursprünglichen Chat erneut öffnest, kann die Erweiterung die Nachricht wieder erfassen. Alle lokalen Erinnerungen löschst du unter Einstellungen → Alle Erinnerungen löschen. |
 
 > **Behandle diese Erweiterung wie ein lokales Tagebuch.** Sie sieht alles, was du auf unterstützten KI-Seiten eingibst und erhältst. Überprüfe den Quellcode, wenn du Bedenken hast.
 

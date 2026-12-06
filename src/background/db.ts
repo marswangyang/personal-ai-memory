@@ -38,8 +38,11 @@ export class MemoryDatabase extends Dexie {
     embedding: Float32Array,
     model: string,
     version: string,
+    expectedContent?: string,
   ): Promise<void> {
-    await this.memories.update(id, {
+    await this.memories.where('id').equals(id)
+      .filter(row => expectedContent === undefined || row.content === expectedContent)
+      .modify({
       embedding,
       embeddingModel: model,
       embeddingVersion: version,
@@ -58,7 +61,7 @@ export class MemoryDatabase extends Dexie {
 
   /** Soft-delete a record (sets isDeleted = true). */
   async softDeleteRecord(id: string): Promise<void> {
-    await this.memories.update(id, { isDeleted: true });
+    await this.memories.update(id, { isDeleted: true, deletedAt: Date.now() });
   }
 
   /** Hard-delete all memory records and conversation titles from the DB. */
@@ -88,6 +91,8 @@ export class MemoryDatabase extends Dexie {
     endTime?: number;
     limit?: number;
     offset?: number;
+    query?: string;
+    oldestFirst?: boolean;
   }): Promise<{ records: MemoryRecord[]; total: number }> {
     let collection = this.memories.filter((r) => !r.isDeleted);
 
@@ -106,11 +111,20 @@ export class MemoryDatabase extends Dexie {
     }
 
     const all = await collection.sortBy("timestamp");
-    const filtered = all.filter((r) => {
+    let filtered = all.filter((r) => {
       if (filters?.startTime && r.timestamp < filters.startTime) return false;
       if (filters?.endTime && r.timestamp > filters.endTime) return false;
       return true;
     });
+
+    const query = filters?.query?.trim().toLowerCase();
+    if (query) {
+      const titles = await this.getConversationTitles([...new Set(filtered.map(row => row.sessionId))]);
+      const matching = new Set(filtered.filter(row =>
+        row.content.toLowerCase().includes(query) || titles.get(row.sessionId)?.toLowerCase().includes(query),
+      ).map(row => row.sessionId));
+      filtered = filtered.filter(row => matching.has(row.sessionId));
+    }
 
     const limit = filters?.limit ?? 50;
     const offset = filters?.offset ?? 0;
@@ -120,7 +134,9 @@ export class MemoryDatabase extends Dexie {
     // Records are sorted ascending by timestamp, so the most recent are at the end.
     const endIdx = total - offset;
     const startIdx = Math.max(0, endIdx - limit);
-    const recentRecords = endIdx > 0 ? filtered.slice(startIdx, endIdx) : [];
+    const recentRecords = filters?.oldestFirst
+      ? filtered.slice(offset, offset + limit)
+      : endIdx > 0 ? filtered.slice(startIdx, endIdx) : [];
 
     return {
       records: recentRecords,

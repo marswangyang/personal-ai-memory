@@ -9,6 +9,7 @@
  *   4. Injects the formatted prompt into Gemini's Quill contenteditable editor.
  */
 
+import { conversationVisitStartedAt } from "../utils/conversation-visit";
 import type { PlasmoCSConfig } from "plasmo";
 import { watchOnboardingStep3 } from "../utils/onboarding-highlight";
 import { handleRecallClick as sharedHandleRecallClick } from "../utils/recall-helpers";
@@ -126,9 +127,12 @@ function findInsertionPoint(): {
     const parent = modelPicker.parentElement as HTMLElement;
     // Insert before the buttons wrapper so Recall sits between picker and buttons
     const buttonsWrapper = parent.querySelector<HTMLElement>(
-      ".input-buttons-wrapper-bottom",
+      ":scope > .input-buttons-wrapper-bottom",
     );
-    return { container: parent, before: buttonsWrapper };
+    return {
+      container: parent,
+      before: buttonsWrapper ?? modelPicker.nextElementSibling as HTMLElement | null,
+    };
   }
 
   // Strategy 2: send button — fallback if model-picker selector changes
@@ -291,6 +295,7 @@ function sendGeminiDomSync(domMessages: DomMessage[]): void {
     {
       type: "DOM_SYNC",
       payload: {
+        visitStartedAt: conversationVisitStartedAt(),
         messages: domMessages,
         provider: "google",
         url: window.location.href,
@@ -306,9 +311,8 @@ function sendGeminiDomSync(domMessages: DomMessage[]): void {
   );
 }
 
-// Tracks which conversations already have an active observer (prevents duplicate observers).
-const _scannedConversations = new Set<string>();
-let _activeContainerObserver: MutationObserver | null = null;
+let activeConversationId: string | null = null;
+let stopContainerObserver: (() => void) | null = null;
 let _activeSyncCleanup: (() => void) | null = null;
 
 function runDomSync(conversationId: string): void {
@@ -356,9 +360,6 @@ function waitForDomAndSync(conversationId: string): () => void {
   const SETTLE_MS = 600;
   const MAX_WAIT_MS = 15_000;
 
-  // Mark as being watched immediately to prevent duplicate observers from maybeSyncConversation
-  _scannedConversations.add(conversationId);
-
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Hard timeout: disconnect observer and do a final scrape after MAX_WAIT_MS
@@ -396,15 +397,13 @@ function waitForDomAndSync(conversationId: string): () => void {
   };
 }
 
-/** Tracks containerIds already captured in this page session to avoid re-sending. */
-const _capturedContainerIds = new Set<string>();
-
 /**
  * Watch the infinite-scroller for newly appended turn containers.
  * Fires for real-time captures (user sends a new message).
  * Uses a per-container settle debounce to wait for response completion.
  */
-function watchForNewContainers(conversationId: string): MutationObserver | null {
+function watchForNewContainers(conversationId: string): (() => void) | null {
+  const capturedContent = new Map<string, string>();
   const scroller = document.querySelector(CHAT_CONTAINER_SELECTOR);
   if (!scroller) return null;
 
@@ -413,7 +412,7 @@ function watchForNewContainers(conversationId: string): MutationObserver | null 
 
   function tryCaptureSingleContainer(container: HTMLElement): void {
     const containerId = container.id;
-    if (!containerId || _capturedContainerIds.has(containerId)) return;
+    if (!containerId) return;
 
     // Clear any pending timer for this container
     const existing = containerTimers.get(containerId);
@@ -424,7 +423,7 @@ function watchForNewContainers(conversationId: string): MutationObserver | null 
       containerId,
       setTimeout(() => {
         containerTimers.delete(containerId);
-        if (_capturedContainerIds.has(containerId)) return;
+        if (!container.isConnected) return;
 
         const extracted = extractContainerMessages(container, -1);
         // Only capture if we have both user AND assistant message
@@ -436,7 +435,9 @@ function watchForNewContainers(conversationId: string): MutationObserver | null 
           return;
         }
 
-        _capturedContainerIds.add(containerId);
+        const content = JSON.stringify(extracted.map(message => message.content));
+        if (capturedContent.get(containerId) === content) return;
+        capturedContent.set(containerId, content);
         const pageTitle = getPageTitle();
         const scannedAt = Date.now();
         const domMessages: DomMessage[] = extracted.map((m) => ({
@@ -466,32 +467,37 @@ function watchForNewContainers(conversationId: string): MutationObserver | null 
         }
       }
       // Also watch for content changes inside existing containers (streaming in progress)
-      if (mutation.target instanceof HTMLElement) {
-        const container = mutation.target.closest<HTMLElement>(
+      const target = mutation.target instanceof HTMLElement ? mutation.target : mutation.target.parentElement;
+      if (target) {
+        const container = target.closest<HTMLElement>(
           `${CHAT_CONTAINER_SELECTOR} > [id]`,
         );
-        if (container && !_capturedContainerIds.has(container.id)) {
+        if (container) {
           tryCaptureSingleContainer(container);
         }
       }
     }
   });
 
-  liveObserver.observe(scroller, { childList: true, subtree: true });
-  return liveObserver;
+  liveObserver.observe(scroller, { childList: true, characterData: true, subtree: true });
+  return () => {
+    liveObserver.disconnect();
+    for (const timer of containerTimers.values()) clearTimeout(timer);
+  };
 }
 
 function maybeSyncConversation(): void {
   const conversationId = extractGeminiConversationId();
-  if (!conversationId) return;
-  if (_scannedConversations.has(conversationId)) return;
+  if (conversationId === activeConversationId) return;
+  activeConversationId = conversationId;
   // Disconnect old observers before starting new ones (SPA navigation cleanup)
-  _activeContainerObserver?.disconnect();
-  _activeContainerObserver = null;
+  stopContainerObserver?.();
+  stopContainerObserver = null;
   _activeSyncCleanup?.();
   _activeSyncCleanup = null;
+  if (!conversationId) return;
   _activeSyncCleanup = waitForDomAndSync(conversationId);
-  _activeContainerObserver = watchForNewContainers(conversationId);
+  stopContainerObserver = watchForNewContainers(conversationId);
 }
 
 // ─── SPA Navigation Observer ──────────────────────────────────────────────────

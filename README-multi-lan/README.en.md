@@ -211,7 +211,7 @@ This extension intercepts your AI conversations. Here is exactly what it does an
 | Where is data stored? | **Browser-local IndexedDB only** (`AIMemoryDB`) — never leaves your device |
 | Does it make network requests? | **Only once** — to download the ONNX embedding model on first run. No conversation data is ever uploaded. |
 | Can websites see my memories? | No. Data is isolated in the extension's storage, inaccessible to page scripts. |
-| Can I delete my data? | Yes — soft-delete individual records from the floating panel, or clear all via DevTools → IndexedDB. |
+| Can I delete my data? | Use × in the memory list to remove a record. If you reopen the original chat, the extension can capture the message again. To clear all local memories, use Settings → Delete all memories. |
 
 > **Treat this extension like a local diary.** It sees everything you type and receive on supported AI sites. Review the source code if you have concerns.
 

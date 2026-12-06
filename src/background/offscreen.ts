@@ -131,7 +131,7 @@ const EMBED_RETRY_DELAYS_MS = [2000, 5000, 15000];
 export function queueEmbedding(record: MemoryRecord, attempt = 0): void {
   embedViaOffscreen(record.content)
     .then((embedding) =>
-      db.updateEmbedding(record.id, embedding, MODEL_NAME, EMBEDDING_VERSION),
+      db.updateEmbedding(record.id, embedding, MODEL_NAME, EMBEDDING_VERSION, record.content),
     )
     .catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);

@@ -37,7 +37,7 @@ export async function processPendingEmbeddings() {
         const embedding = embeddings[i]
         if (embedding !== null) {
           try {
-            await db.updateEmbedding(record.id, embedding, MODEL_NAME, EMBEDDING_VERSION)
+            await db.updateEmbedding(record.id, embedding, MODEL_NAME, EMBEDDING_VERSION, record.content)
           } catch (err) {
             console.error(`[AI Memory] DB update failed (ID: ${record.id}):`, err)
             await db.memories.update(record.id, { hasEmbedding: -1 })

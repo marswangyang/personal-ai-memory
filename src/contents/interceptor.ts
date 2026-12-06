@@ -9,14 +9,14 @@
  * Also monitors page title changes and updates conversation titles in the database.
  */
 
+import { conversationVisitStartedAt } from "../utils/conversation-visit";
 import type { PlasmoCSConfig } from 'plasmo'
 
 export const config: PlasmoCSConfig = {
   matches: [
     'https://chat.openai.com/*',
     'https://chatgpt.com/*',
-    'https://claude.ai/new/',
-    'https://claude.ai/chat/*',
+    'https://claude.ai/*',
     'https://gemini.google.com/*',
     'https://www.perplexity.ai/*',
     'https://grok.com/*',
@@ -293,7 +293,7 @@ window.addEventListener('message', (e: MessageEvent) => {
     chrome.runtime.sendMessage(
       {
         type: 'CAPTURE_MESSAGE',
-        payload: { provider: p.provider, rawData: p.rawData, url: p.url, timestamp: p.timestamp },
+        payload: { visitStartedAt: conversationVisitStartedAt(), provider: p.provider, rawData: p.rawData, url: p.url, timestamp: p.timestamp },
       },
       () => {
         try {

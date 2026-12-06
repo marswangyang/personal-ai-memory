@@ -35,13 +35,14 @@ export function ExportView() {
       const { envelope } = resp.payload
       const hasMemories = envelope.payload.length > 0
       const hasPrompts = Array.isArray(envelope.prompts) && envelope.prompts.length > 0
-      if (!hasMemories && !hasPrompts) {
+      const folderCount = envelope.folders?.length ?? 0
+      if (!hasMemories && !hasPrompts && !folderCount) {
         setStatus({ type: 'error', msg: t.exportNoMemories })
         return
       }
-      const totalCount = envelope.payload.length + (envelope.prompts?.length ?? 0)
-      const successMsg = hasPrompts ? t.exportSuccessItems : t.exportSuccess
-      const successDownloadsMsg = hasPrompts ? t.exportSuccessDownloadsItems : t.exportSuccessDownloads
+      const totalCount = envelope.payload.length + (envelope.prompts?.length ?? 0) + folderCount
+      const successMsg = hasPrompts || folderCount ? t.exportSuccessItems : t.exportSuccess
+      const successDownloadsMsg = hasPrompts || folderCount ? t.exportSuccessDownloadsItems : t.exportSuccessDownloads
 
       const json = JSON.stringify(envelope, null, 2)
       const blob = new Blob([json], { type: 'application/json' })

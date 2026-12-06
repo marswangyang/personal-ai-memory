@@ -117,7 +117,8 @@ export async function handleSearchMemories(
   const { query, topK = 5 } = message.payload
 
   // ── Load all candidate records once ────────────────────────────────────────
-  const all = await db.memories.filter((r) => !r.isDeleted && !!r.embedding).toArray()
+  const all = await db.memories.filter((r) => !r.isDeleted).toArray()
+  const vectorCandidates = all.filter(r => r.embedding?.length)
 
   // Build lookup maps used by both routes and the merge step
   const groupRecords = new Map<string, MemoryRecord[]>()
@@ -132,15 +133,17 @@ export async function handleSearchMemories(
   const vectorGroupScores = new Map<string, number>()
 
   let queryEmbedding: Float32Array | null = null
-  try {
-    queryEmbedding = await embedViaOffscreen(query)
-  } catch (err) {
-    console.warn('[AI Memory] Search: failed to embed query', err)
+  if (vectorCandidates.length) {
+    try {
+      queryEmbedding = await embedViaOffscreen(query)
+    } catch (err) {
+      console.warn('[AI Memory] Search: failed to embed query', err)
+    }
   }
 
   if (queryEmbedding) {
     const now = Date.now()
-    for (const r of all) {
+    for (const r of vectorCandidates) {
       const baseScore = dotProduct(queryEmbedding, r.embedding as Float32Array)
       
       // Reject low scores to prevent the negative score decay paradox

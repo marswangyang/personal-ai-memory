@@ -7,6 +7,7 @@ export interface CaptureMessage {
   type: 'CAPTURE_MESSAGE'
   payload: {
     provider: AIProvider
+    visitStartedAt?: number
     rawData: unknown
     url: string
     timestamp: number
@@ -77,6 +78,8 @@ export interface QueryRecordsRequest {
       endTime?: number
       limit?: number
       offset?: number
+      query?: string
+      oldestFirst?: boolean
     }
   }
 }
@@ -255,6 +258,7 @@ export interface DomMessage {
 export interface DomSyncRequest {
   type: 'DOM_SYNC'
   payload: {
+    visitStartedAt?: number
     messages: DomMessage[]
     provider: 'openai' | 'google'
     url: string

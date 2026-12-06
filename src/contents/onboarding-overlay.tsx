@@ -15,6 +15,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { PlasmoCSConfig } from 'plasmo'
+import { advanceOnboarding, useOnboardingProgress } from '../utils/use-onboarding-progress'
 import { LANG_NAMES, translations } from '../i18n/translations'
 import type { LangCode } from '../i18n/translations'
 import { detectDefaultLang, loadLangFromChrome, readLangFromLocalStorage, writeLangToLocalStorage, saveLangToChrome, LANG_STORAGE_KEY } from '../i18n/lang-storage'
@@ -49,17 +50,13 @@ function saveOverlayLang(lang: LangCode): void {
 
 // ─── Floating Panel ────────────────────────────────────────────────────────────
 
-type OverlayStep = 'step2' | 'step3' | 'step4' | null
-
 function OnboardingOverlay() {
-  const [step, setStep] = useState<OverlayStep>(null)
-  const [dismissed, setDismissed] = useState(false)
-  const [memorySaved, setMemorySaved] = useState(false)
-  const [visible, setVisible] = useState(false)
+  const progress = useOnboardingProgress()
+  const step = progress?.step
+  const memorySaved = progress?.memorySaved
   const [confirmClose, setConfirmClose] = useState(false)
   const [lang, setLangState] = useState<LangCode>(detectOverlayLang)
-  const prevStep = useRef<OverlayStep>(null)
-  const stepRef = useRef<OverlayStep>(null)
+  const participated = useRef(false)
 
   const t = translations[lang]
 
@@ -105,76 +102,16 @@ function OnboardingOverlay() {
     saveOverlayLang(next)
   }
 
-  // Fade in whenever we get a real step; keep ref in sync
   useEffect(() => {
-    if (step !== null) {
-      stepRef.current = step
-      setVisible(true)
-      prevStep.current = step
-    }
+    if (step === 2 || step === 3) participated.current = true
   }, [step])
 
-  useEffect(() => {
-    chrome.storage.local.get([
-      'onboarding_overlay_dismissed',
-      'onboarding_step2_active',
-      'onboarding_step3_active',
-      'onboarding_first_memory_saved',
-      'onboarding_first_recall_used',
-    ], (r) => {
-      if (r['onboarding_overlay_dismissed']) {
-        setDismissed(true)
-        return
-      }
-      if (r['onboarding_first_recall_used']) {
-        setStep('step4')
-      } else if (r['onboarding_step3_active']) {
-        setStep('step3')
-      } else if (r['onboarding_step2_active'] && !r['onboarding_first_memory_saved']) {
-        setStep('step2')
-      }
-      if (r['onboarding_first_memory_saved'] && !r['onboarding_step3_active']) {
-        setMemorySaved(true)
-      }
-    })
-
-    const handler = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area !== 'local') return
-
-      if ('onboarding_overlay_dismissed' in changes && changes['onboarding_overlay_dismissed']?.newValue) {
-        setDismissed(true)
-        return
-      }
-      if ('onboarding_step2_active' in changes && changes['onboarding_step2_active']?.newValue) {
-        setStep('step2')
-      }
-      if ('onboarding_step3_active' in changes && changes['onboarding_step3_active']?.newValue) {
-        setStep('step3')
-      }
-      if ('onboarding_first_memory_saved' in changes && changes['onboarding_first_memory_saved']?.newValue) {
-        setMemorySaved(true)
-      }
-      if ('onboarding_first_recall_used' in changes && changes['onboarding_first_recall_used']?.newValue) {
-        setStep('step4')
-      }
-    }
-
-    chrome.storage.onChanged.addListener(handler)
-    return () => chrome.storage.onChanged.removeListener(handler)
-  }, [])
-
-  const dismissForever = () => {
-    chrome.storage.local.set({ onboarding_overlay_dismissed: true })
-    chrome.storage.local.remove(['onboarding_step2_active', 'onboarding_step3_active'])
-    setVisible(false)
-    setTimeout(() => setDismissed(true), 400)
-  }
-
+  const dismissForever = () => void advanceOnboarding(step ?? 1, true)
   const handleCloseRequest = () => setConfirmClose(true)
   const handleCancelClose = () => setConfirmClose(false)
-  const handleConfirmClose = () => dismissForever()
+  const handleConfirmClose = dismissForever
 
-  if (dismissed || step === null) return null
+  if (!step || step === 1 || progress?.dismissed || (step === 4 && !participated.current)) return null
 
   const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches
   const bg = isDark ? '#1e1e2e' : '#ffffff'
@@ -182,13 +119,12 @@ function OnboardingOverlay() {
   const muted = isDark ? '#94a3b8' : '#64748b'
   const border = isDark ? '#334155' : '#e2e8f0'
   const accent = '#6366f1'
-  const stepNum = step === 'step2' ? '2' : step === 'step3' ? '3' : '4'
+
 
   return (
     <>
       <style>{`
         @keyframes aim-fadein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes aim-fadeout { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(8px); } }
       `}</style>
 
       <div
@@ -207,7 +143,7 @@ function OnboardingOverlay() {
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',
-          animation: visible ? 'aim-fadein 0.3s ease forwards' : 'aim-fadeout 0.35s ease forwards',
+          animation: 'aim-fadein 0.3s ease forwards',
         }}
       >
         {/* Header */}
@@ -233,7 +169,7 @@ function OnboardingOverlay() {
             whiteSpace: 'nowrap',
             flexShrink: 0,
           }}>
-            {stepNum} / 4
+            {step} / 4
           </div>
 
           <div style={{ flex: 1 }} />
@@ -287,7 +223,7 @@ function OnboardingOverlay() {
         </div>
 
         {/* Step 2 */}
-        {step === 'step2' && (
+        {step === 2 && (
           <>
             <div style={{ fontSize: '15px', fontWeight: '600', color: text }}>
               💬 {t.onboardingStep2Title}
@@ -312,7 +248,7 @@ function OnboardingOverlay() {
         )}
 
         {/* Step 3 */}
-        {step === 'step3' && (
+        {step === 3 && (
           <>
             <div style={{ fontSize: '15px', fontWeight: '600', color: text }}>
               🔍 {t.onboardingStep3Title}
@@ -335,8 +271,17 @@ function OnboardingOverlay() {
           </>
         )}
 
+        {(step === 2 || step === 3) && (
+          <button type="button" onClick={() => void advanceOnboarding(step)} style={{
+            padding: '10px', border: 0, borderRadius: '10px', backgroundColor: accent,
+            color: '#fff', fontSize: '13px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
+          }}>
+            {t.onboardingNext}
+          </button>
+        )}
+
         {/* Step 4 — Congrats */}
-        {step === 'step4' && (
+        {step === 4 && (
           <>
             <div style={{ fontSize: '15px', fontWeight: '600', color: text }}>
               {t.onboardingCompleteTitle}

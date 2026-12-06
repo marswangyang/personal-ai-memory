@@ -186,6 +186,20 @@ function findInsertionPoint(): {
   container: HTMLElement;
   before: HTMLElement | null;
 } | null {
+  const editor = document.querySelector('[data-lexical-editor][contenteditable="true"], [aria-placeholder][contenteditable="true"]');
+  const composer = editor?.closest('[class~="group/composer-row"]');
+  const dictation = composer?.querySelector<HTMLElement>(
+    'button[aria-label="Dictation"], button[aria-label="聽寫"], button[aria-label="听写"]',
+  );
+  if (dictation?.parentElement) {
+    const wrapper = document.getElementById(BUTTON_ID)?.parentElement;
+    const after = dictation.nextElementSibling;
+    return {
+      container: dictation.parentElement,
+      before: getInputText() ? dictation : (after === wrapper ? after?.nextElementSibling : after) as HTMLElement | null ?? null,
+    };
+  }
+
   // Primary: insert immediately after the "Choose a model" button
   const modelBtn = document.querySelector<HTMLElement>(
     'button[aria-label="Choose a model"]',
@@ -238,13 +252,14 @@ function findInsertionPoint(): {
 // ─── DOM Injection ────────────────────────────────────────────────────────────
 
 function tryInjectButton(): void {
-  if (document.getElementById(BUTTON_ID)) return;
-
   const point = findInsertionPoint();
   if (!point) return;
 
-  const btn = createRecallButton();
-  point.container.insertBefore(btn, point.before);
+  const wrapper = document.getElementById(BUTTON_ID)?.parentElement ?? createRecallButton();
+  if (wrapper.parentElement !== point.container ||
+      (point.before !== wrapper && wrapper.nextElementSibling !== point.before)) {
+    point.container.insertBefore(wrapper, point.before);
+  }
 }
 
 // ─── SPA Navigation Observer ──────────────────────────────────────────────────
@@ -267,6 +282,7 @@ const observer = new MutationObserver(scheduleInjection);
 function start(): void {
   tryInjectButton();
   observer.observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("input", scheduleInjection, true);
 
   // Onboarding Step 3: highlight Recall button if active
   watchOnboardingStep3(BUTTON_ID);

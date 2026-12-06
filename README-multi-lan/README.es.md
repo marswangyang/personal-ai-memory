@@ -192,7 +192,7 @@ Esta extensión intercepta tus conversaciones de IA. Esto es exactamente lo que 
 | ¿Dónde se almacenan los datos? | **Solo en IndexedDB local del navegador** (`AIMemoryDB`) — nunca sale de tu dispositivo |
 | ¿Hace solicitudes de red? | **Solo una vez** — para descargar el modelo ONNX en la primera ejecución. Los datos de conversación nunca se suben. |
 | ¿Pueden los sitios web ver mis memorias? | No. Los datos están aislados en el almacenamiento de la extensión, inaccesible para los scripts de página. |
-| ¿Puedo eliminar mis datos? | Sí — eliminación suave de registros individuales desde el panel flotante, o borrado completo via DevTools → IndexedDB. |
+| ¿Puedo eliminar mis datos? | Pulsa × en la lista de memorias para eliminar un registro. Al volver a abrir la conversación original, la extensión puede capturar el mensaje de nuevo. Para borrar todas las memorias locales, ve a Configuración → Eliminar todas las memorias. |
 
 > **Trata esta extensión como un diario local.** Ve todo lo que escribes y recibes en los sitios de IA compatibles. Revisa el código fuente si tienes dudas.
 

@@ -10,6 +10,7 @@
  *   - Serve QUERY_RECORDS and CLEAR_ERRORS from popup (US3)
  */
 
+import { progressKeys, readProgress } from "../utils/onboarding-progress";
 import { mainWorldInterceptor } from "./injector";
 import { MODEL_NAME } from "./embedding";
 import { ChatGPTAdapter } from "./adapters/chatgpt";
@@ -51,6 +52,7 @@ import {
   embedBatchViaOffscreen,
   queueEmbedding,
 } from "./offscreen";
+import { reconcileHistory } from "./history";
 import { handleDomSync } from "./domSync";
 import { maybeFetchPerplexityThreadHistory } from "./perplexityBgFetch";
 
@@ -120,24 +122,12 @@ async function handleCaptureMessage(
     return { success: false, error: 'No records after recall template filter' }
   }
 
-  // Dedup chat history records (fromHistory=true):
-  // If the session already has any records (e.g. captured via SSE), skip writing new records
-  // to avoid duplicating messages.
-  const hasHistoryRecords = records.some(
-    (r) => r.metadata?.["fromHistory"] === true,
-  );
-  if (hasHistoryRecords) {
-    const sessionId = records[0].sessionId;
-    const sessionExists = await db.hasSessionRecords(sessionId);
-    if (sessionExists) {
-      return { success: true, recordId: undefined };
-    }
-    // Session is new — still dedup individual IDs in case of partial prior writes
-    const allIds = records.map((r) => r.id);
-    const newIds = new Set(await db.filterNewChatMessageUuids(allIds));
+  if (records.some((r) => r.metadata?.fromHistory === true)) {
+    const { newIds, restoredCount } = await reconcileHistory(records, message.payload.visitStartedAt);
     records = records.filter((r) => newIds.has(r.id));
     if (!records.length) {
-      return { success: true, recordId: undefined };
+      if (restoredCount) void broadcastStatusUpdate();
+      return { success: true };
     }
   }
 
@@ -366,14 +356,6 @@ async function handleImportMemories(message: ImportMemoriesRequest) {
     const newRecords = records.filter((r) => newIds.has(r.id));
     const skippedCount = records.length - newRecords.length;
 
-    if (newRecords.length === 0) {
-      // Nothing new — return early, no DB writes or status broadcast needed
-      return {
-        type: "IMPORT_MEMORIES_RESPONSE" as const,
-        payload: { success: true, count: 0, skipped: skippedCount },
-      };
-    }
-
     await db.memories.bulkPut(newRecords);
 
     // Persist conversation titles extracted from import metadata (e.g. ChatGPT)
@@ -398,10 +380,10 @@ async function handleImportMemories(message: ImportMemoriesRequest) {
       await chrome.storage.local.set({ [FOLDERS_STORAGE_KEY]: folders });
     }
     // Rebuild keyword index so imported records are immediately searchable
-    void hydrateSearchIndex();
-
-    // Process pending embeddings in the background (does not block display)
-    void processPendingEmbeddings();
+    if (newRecords.length) {
+      await hydrateSearchIndex();
+      void processPendingEmbeddings();
+    }
 
     // Notify popup so MemoryTableView reloads automatically
     void broadcastStatusUpdate();
@@ -420,8 +402,34 @@ async function handleImportMemories(message: ImportMemoriesRequest) {
 
 // ─── Message Router ───────────────────────────────────────────────────────────
 
+// Multiple provider tabs and the setup tab can advance the same step at once.
+let onboardingWrite = Promise.resolve();
+async function advanceOnboarding(expectedStep: number, dismiss: boolean) {
+  const { step } = readProgress(await chrome.storage.local.get(progressKeys));
+  if (step !== expectedStep && !dismiss) return;
+  if (dismiss || step === 3) {
+    await chrome.storage.local.set({
+      onboarding_completed: true,
+      onboarding_step2_active: false,
+      onboarding_step3_active: false,
+      ...(dismiss ? { onboarding_overlay_dismissed: true } : {}),
+    });
+  } else if (step === 1 || step === 2) {
+    await chrome.storage.local.set({
+      onboarding_step2_active: step === 1,
+      onboarding_step3_active: step === 2,
+    });
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   switch (message.type) {
+    case "ADVANCE_ONBOARDING": {
+      const write = onboardingWrite.then(() => advanceOnboarding(message.step, message.dismiss === true));
+      onboardingWrite = write.catch(() => {});
+      write.then(() => sendResponse({ success: true }), err => sendResponse({ success: false, error: String(err) }));
+      return true;
+    }
     case "CAPTURE_MESSAGE":
       handleCaptureMessage(message as CaptureMessage)
         .then(sendResponse)

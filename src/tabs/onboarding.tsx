@@ -5,10 +5,11 @@
  * Uses the existing LanguageProvider + ThemeProvider for i18n and theming.
  */
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { LanguageProvider, useTranslation } from '../i18n/LanguageContext'
 import { ThemeProvider, useTheme } from '../i18n/ThemeContext'
+import { advanceOnboarding, useOnboardingProgress } from '../utils/use-onboarding-progress'
 import { getThemeTokens } from '../ui/theme'
 
 // ── Platform links shown on Step 2 ─────────────────────────────────────────────
@@ -62,37 +63,26 @@ function Step1({ onNext }: { onNext: () => void }) {
   )
 }
 
+function NextButton({ onNext }: { onNext: () => void }) {
+  const { t } = useTranslation()
+  const { theme } = useTheme()
+  return (
+    <button type="button" onClick={onNext} style={{
+      padding: '10px 16px', borderRadius: 8, border: 0, color: '#fff',
+      backgroundColor: getThemeTokens(theme).accent, cursor: 'pointer', font: 'inherit',
+    }}>
+      {t.onboardingNext}
+    </button>
+  )
+}
+
 // ── Step 2: Capture first memory ────────────────────────────────────────────────
 
-function Step2({ onNext }: { onNext: () => void }) {
+function Step2({ onNext, memorySaved }: { onNext: () => void; memorySaved: boolean }) {
   const { t } = useTranslation()
   const { theme } = useTheme()
   const tk = getThemeTokens(theme)
-  const [memorySaved, setMemorySaved] = useState(false)
   const [platformTabOpened, setPlatformTabOpened] = useState(false)
-
-  // Set storage flag so the in-page overlay activates on AI platform tabs
-  useEffect(() => {
-    chrome.storage.local.set({ onboarding_step2_active: true })
-    return () => {
-      chrome.storage.local.remove('onboarding_step2_active')
-    }
-  }, [])
-
-  // Watch storage for first memory saved (set by background worker)
-  useEffect(() => {
-    const handler = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area !== 'local') return
-      if (changes['onboarding_first_memory_saved']?.newValue) {
-        setMemorySaved(true)
-        setTimeout(() => {
-          onNext()
-        }, 1200)
-      }
-    }
-    chrome.storage.onChanged.addListener(handler)
-    return () => chrome.storage.onChanged.removeListener(handler)
-  }, [onNext])
 
   const openPlatformTab = (url: string) => {
     chrome.tabs.create({ url, active: true })
@@ -156,41 +146,17 @@ function Step2({ onNext }: { onNext: () => void }) {
       }}>
         {memorySaved ? t.onboardingStep2Done : t.onboardingStep2Waiting}
       </div>
+      <NextButton onNext={onNext} />
     </div>
   )
 }
 
 // ── Step 3: Use Recall ──────────────────────────────────────────────────────────
 
-function Step3({ onNext }: { onNext: () => void }) {
+function Step3({ onNext, recallUsed }: { onNext: () => void; recallUsed: boolean }) {
   const { t } = useTranslation()
   const { theme } = useTheme()
   const tk = getThemeTokens(theme)
-  const [recallUsed, setRecallUsed] = useState(false)
-
-  // Signal injectors to show the highlight overlay while this step is active
-  useEffect(() => {
-    chrome.storage.local.set({ onboarding_step3_active: true })
-    return () => {
-      chrome.storage.local.remove('onboarding_step3_active')
-    }
-  }, [])
-
-  // Watch storage for first recall used (set by background after injector sends FIRST_RECALL_USED)
-  useEffect(() => {
-    const handler = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area !== 'local') return
-      if (changes['onboarding_first_recall_used']?.newValue) {
-        chrome.storage.local.remove('onboarding_step3_active')
-        setRecallUsed(true)
-        setTimeout(() => {
-          onNext()
-        }, 1200)
-      }
-    }
-    chrome.storage.onChanged.addListener(handler)
-    return () => chrome.storage.onChanged.removeListener(handler)
-  }, [onNext])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -239,6 +205,7 @@ function Step3({ onNext }: { onNext: () => void }) {
       }}>
         {recallUsed ? '✅ Recall used!' : t.onboardingStep3Waiting}
       </div>
+      <NextButton onNext={onNext} />
     </div>
   )
 }
@@ -260,7 +227,6 @@ function StepComplete() {
         }
       },
     )
-    chrome.storage.local.set({ onboarding_completed: true })
   }, [])
 
   return (
@@ -327,23 +293,13 @@ function StepDots({ current, total }: { current: number; total: number }) {
 
 // ── Main onboarding app ─────────────────────────────────────────────────────────
 
-type Step = 0 | 1 | 2 | 'complete'
-
 function OnboardingApp() {
   const { theme } = useTheme()
   const tk = getThemeTokens(theme)
-  const [step, setStep] = useState<Step>(0)
-
-  const nextStep = useCallback(() => {
-    setStep((prev) => {
-      if (prev === 0) return 1
-      if (prev === 1) return 2
-      if (prev === 2) return 'complete'
-      return 'complete'
-    })
-  }, [])
-
-  const isComplete = step === 'complete'
+  const progress = useOnboardingProgress()
+  if (!progress) return null
+  const { step, memorySaved, recallUsed } = progress
+  const nextStep = () => void advanceOnboarding(step)
 
   return (
     <div
@@ -360,7 +316,7 @@ function OnboardingApp() {
     >
       <div style={{ width: '100%', maxWidth: CARD_MAX_WIDTH, display: 'flex', flexDirection: 'column', gap: 32 }}>
         {/* Step dots — only shown during steps 0-2 */}
-        {!isComplete && <StepDots current={step as number} total={3} />}
+        {step < 4 && <StepDots current={step - 1} total={3} />}
 
         {/* Step content */}
         <div style={{
@@ -370,10 +326,10 @@ function OnboardingApp() {
           padding: '32px 32px',
           boxShadow: theme === 'dark' ? '0 4px 32px rgba(0,0,0,0.4)' : '0 4px 32px rgba(0,0,0,0.08)',
         }}>
-          {step === 0 && <Step1 onNext={nextStep} />}
-          {step === 1 && <Step2 onNext={nextStep} />}
-          {step === 2 && <Step3 onNext={nextStep} />}
-          {step === 'complete' && <StepComplete />}
+          {step === 1 && <Step1 onNext={nextStep} />}
+          {step === 2 && <Step2 onNext={nextStep} memorySaved={memorySaved} />}
+          {step === 3 && <Step3 onNext={nextStep} recallUsed={recallUsed} />}
+          {step === 4 && <StepComplete />}
         </div>
       </div>
     </div>

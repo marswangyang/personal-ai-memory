@@ -320,13 +320,20 @@ export function MemoryTableView({
     );
   }, []);
 
+  const query = searchQuery.trim();
+  const provider = providerFilter === "all" ? undefined : providerFilter;
+  const queryGeneration = useRef(0);
+
   // Initial/reset load: clears records and fetches page 0
   const load = useCallback(
     (showSpinner = false) => {
+      const generation = ++queryGeneration.current;
+      setLoadingMore(false);
       if (showSpinner) setLoading(true);
       chrome.runtime.sendMessage(
-        { type: "QUERY_RECORDS", payload: { filters: { limit: PAGE_SIZE, offset: 0 } } },
+        { type: "QUERY_RECORDS", payload: { filters: { limit: PAGE_SIZE, offset: 0, provider, query, oldestFirst: !sortDesc } } },
         (response: QueryRecordsResponse | undefined) => {
+          if (generation !== queryGeneration.current) return;
           if (chrome.runtime.lastError || !response) {
             setRecords([]);
             setLoading(false);
@@ -344,16 +351,18 @@ export function MemoryTableView({
         },
       );
     },
-    [loadTitles],
+    [loadTitles, provider, query, sortDesc],
   );
 
   // Append next page (called by IntersectionObserver)
   const loadMore = useCallback(() => {
     if (loadingMore || !hasMore) return;
+    const generation = queryGeneration.current;
     setLoadingMore(true);
     chrome.runtime.sendMessage(
-      { type: "QUERY_RECORDS", payload: { filters: { limit: PAGE_SIZE, offset } } },
+      { type: "QUERY_RECORDS", payload: { filters: { limit: PAGE_SIZE, offset, provider, query, oldestFirst: !sortDesc } } },
       (response: QueryRecordsResponse | undefined) => {
+        if (generation !== queryGeneration.current) return;
         if (chrome.runtime.lastError || !response) {
           setLoadingMore(false);
           return;
@@ -370,10 +379,9 @@ export function MemoryTableView({
         setLoadingMore(false);
       },
     );
-  }, [loadingMore, hasMore, offset, loadTitles]);
+  }, [loadingMore, hasMore, offset, loadTitles, provider, query, sortDesc]);
 
   const hasMountedRef = useRef(false);
-  const prevFilterRef = useRef(providerFilter);
 
   useEffect(() => {
     // First mount: show spinner so the empty-state doesn't flash
@@ -385,14 +393,6 @@ export function MemoryTableView({
       load(false);
     }
   }, [load, reloadKey]);
-
-  // Reset and reload when provider filter changes
-  useEffect(() => {
-    if (prevFilterRef.current !== providerFilter) {
-      prevFilterRef.current = providerFilter;
-      load(false);
-    }
-  }, [providerFilter, load]);
 
   useEffect(() => {
     if (!sentinelRef.current || !hasMore) return;
@@ -641,7 +641,7 @@ export function MemoryTableView({
     );
   }
 
-  if (records.length === 0) {
+  if (records.length === 0 && !q && providerFilter === "all") {
     return (
       <div style={containerStyle}>
         {backHeader}

@@ -10,6 +10,7 @@
  *      send button becomes active.
  */
 
+import { conversationVisitStartedAt } from "../utils/conversation-visit";
 import type { PlasmoCSConfig } from "plasmo";
 import type {
   DomMessage,
@@ -20,7 +21,7 @@ import { handleRecallClick as sharedHandleRecallClick } from "../utils/recall-he
 import { createRecallButton as sharedCreateRecallButton } from "../utils/recall-button";
 
 export const config: PlasmoCSConfig = {
-  matches: ["https://chatgpt.com/*"],
+  matches: ["https://chatgpt.com/*", "https://chat.openai.com/*"],
 };
 
 const BUTTON_ID = "ai-memory-recall-btn";
@@ -34,19 +35,10 @@ const DEFAULT_TOP_K = 3;
 // React's onChange fires correctly.
 
 function setNativeValue(element: HTMLTextAreaElement, value: string): void {
-  const valueSetter = Object.getOwnPropertyDescriptor(element, "value")?.set;
-  const prototype = Object.getPrototypeOf(element);
-  const prototypeValueSetter = Object.getOwnPropertyDescriptor(
-    prototype,
-    "value",
+  const nativeSetter = Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype, "value",
   )?.set;
-
-  if (valueSetter && valueSetter !== prototypeValueSetter) {
-    prototypeValueSetter?.call(element, value);
-  } else {
-    valueSetter?.call(element, value);
-  }
-
+  nativeSetter?.call(element, value);
   element.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
@@ -54,18 +46,31 @@ function setNativeValue(element: HTMLTextAreaElement, value: string): void {
 // ChatGPT's composer has used both <textarea> (older) and
 // <div contenteditable> (current). We handle both.
 
-function getInputText(): string {
-  const el = document.getElementById("prompt-textarea");
-  if (!el) return "";
+function isVisible(el: HTMLElement): boolean {
+  return !el.closest('[hidden], [inert], [aria-hidden="true"]') &&
+    (typeof el.checkVisibility !== "function" || el.checkVisibility({ visibilityProperty: true }));
+}
+
+function findEditor(): HTMLElement | undefined {
+  // Prefer a named composer over other editable fields (e.g. a message editor).
+  for (const selector of [
+    'textarea#prompt-textarea, [contenteditable="true"]#prompt-textarea, textarea[name="prompt-textarea"]',
+    'textarea#mobile-composer-prompt, form textarea[name="prompt"]',
+    'form [contenteditable="true"][role="textbox"], form [contenteditable="true"].ProseMirror',
+  ]) {
+    const editor = Array.from(document.querySelectorAll<HTMLElement>(selector)).find(isVisible);
+    if (editor) return editor;
+  }
+}
+
+function getInputText(el: HTMLElement): string {
   if (el instanceof HTMLTextAreaElement) return el.value;
   // Contenteditable div — innerText preserves line breaks
   return (el as HTMLElement).innerText ?? el.textContent ?? "";
 }
 
-function injectText(text: string): void {
-  const el = document.getElementById("prompt-textarea");
-  if (!el) return;
-
+function injectText(el: HTMLElement, text: string): void {
+  if (!el.isConnected || !isVisible(el)) return;
   if (el instanceof HTMLTextAreaElement) {
     setNativeValue(el, text);
     el.focus();
@@ -81,7 +86,7 @@ function injectText(text: string): void {
 
 // ─── Button Creation ──────────────────────────────────────────────────────────
 
-function createRecallButton(): HTMLElement {
+function createRecallButton(editor: HTMLElement): HTMLElement {
   return sharedCreateRecallButton({
     buttonId: BUTTON_ID,
     inputId: INPUT_ID,
@@ -91,124 +96,64 @@ function createRecallButton(): HTMLElement {
         buttonId: BUTTON_ID,
         inputId: INPUT_ID,
         defaultTopK: DEFAULT_TOP_K,
-        getInputText,
-        injectText,
+        getInputText: () => getInputText(editor),
+        injectText: (text) => injectText(editor, text),
       }),
   });
 }
 
 // ─── Insertion Point Resolution ───────────────────────────────────────────────
-// ChatGPT wraps each toolbar button in several layers of divs/spans for
-// tooltip positioning (e.g. button → div.relative → div → span → flex-row).
-// Using button.parentElement directly lands inside the tooltip wrapper.
-// We must walk UP to the first ancestor with ≥2 direct children (the flex row),
-// then insert our button as a sibling at that level.
-
-// "Start Voice" sits to the right of Dictate; Recall goes between them.
-// Fallbacks handle other locales and older UI versions.
-const BEFORE_BUTTON_SELECTORS = [
-  'button[aria-label="Start Voice"]',
-  '[data-testid="send-button"]',
-  'button[aria-label="Send message"]',
-  'button[aria-label="Send prompt"]',
-  'button[aria-label="傳送訊息"]',
-  'button[aria-label="送信"]',
-];
-
-// Dictate button — used as anchor to insert before (recall goes left of dictation).
-const MIC_BUTTON_SELECTORS = [
-  'button[aria-label^="Dictation"]',        // "Dictation (^D)" and variants
-  'button[aria-label="Dictate button"]',
-  '[data-testid="composer-speech-button"]',
-  '[data-testid="voice-input-button"]',
-];
-
-/**
- * Walk up from a button until reaching the first ancestor that has ≥2 direct
- * element children (the flex toolbar row). Returns that ancestor and the direct
- * child of it that contains the original button (the "slot" element).
- */
-function findFlexSibling(
-  startBtn: HTMLElement,
-): { container: HTMLElement; slotEl: HTMLElement } | null {
-  let el: HTMLElement = startBtn;
-  while (el.parentElement && el.parentElement !== document.body) {
-    const parent = el.parentElement as HTMLElement;
-    if (parent.children.length >= 2) {
-      return { container: parent, slotEl: el };
-    }
-    el = parent;
-  }
-  return null;
-}
-
-/**
- * Returns { container, before } so we can call container.insertBefore(btn, before).
- * `before` being null means append to end of container.
- *
- * Priority:
- *   1. "Start Voice" / send button → walk to flex row → insert before its slot
- *   2. Dictate / mic button → walk to flex row → insert after its slot
- *   3. Logged-out speech button container → walk to flex row → insert before its slot
- *   4. Walk up from #prompt-textarea, find ancestor with ≥2 direct children
- *      → insert before the last child
- */
-function findInsertionPoint(): {
-  container: HTMLElement;
-  before: HTMLElement | null;
-} | null {
-  // Strategy 1 (logged-out grid layout): insert inside the flex row that contains
-  // composer-speech-button-container, just before the container itself.
-  // This must run before the selector-based strategies because "Start Voice" also
-  // exists in the logged-out DOM but findFlexSibling walks to the wrong ancestor.
-  const speechContainer = document.querySelector<HTMLElement>(
-    '[data-testid="composer-speech-button-container"]',
-  );
-  if (speechContainer?.parentElement) {
-    return {
-      container: speechContainer.parentElement as HTMLElement,
-      before: speechContainer,
-    };
-  }
-
-  // Strategy 2: insert before "Start Voice" slot in the flex row
-  for (const sel of BEFORE_BUTTON_SELECTORS) {
-    const btn = document.querySelector<HTMLElement>(sel);
-    if (btn) {
-      const result = findFlexSibling(btn);
-      if (result) return { container: result.container, before: result.slotEl };
-    }
-  }
-
-  // Strategy 3: insert before the Dictate button's slot in the flex row
-  // (recall button goes to the LEFT of the dictation button)
-  for (const sel of MIC_BUTTON_SELECTORS) {
-    const mic = document.querySelector<HTMLElement>(sel);
-    if (mic) {
-      const result = findFlexSibling(mic);
-      if (result) {
-        return {
-          container: result.container,
-          before: result.slotEl,
-        };
+// Resolve action slots inside the editor's own composer. ChatGPT can retain a
+// hidden composer while rendering a replacement during SPA navigation.
+function findInsertionPoint(editor: HTMLElement): { container: HTMLElement; before: Element | null } {
+  const composer = editor.closest<HTMLElement>('form, [data-type="unified-composer"]') ?? editor.parentElement!;
+  // The empty responsive composer exposes voice mode as a link. Its toolbar
+  // labels are localized, but the voice-mode URL is the same in every locale.
+  if (!getInputText(editor).trim()) {
+    const voiceLink = Array.from(composer.querySelectorAll<HTMLAnchorElement>('a[href*="mode=voice"]'))
+      .find(link => isVisible(link) && new URL(link.href).searchParams.get("mode") === "voice");
+    if (voiceLink) {
+      let voiceSlot: HTMLElement = voiceLink;
+      while (voiceSlot.parentElement && voiceSlot.parentElement !== composer) {
+        const row = voiceSlot.parentElement;
+        const hasPrecedingButton = Array.from(row.querySelectorAll<HTMLButtonElement>("button")).some(
+          button => button.id !== BUTTON_ID && isVisible(button) &&
+            !voiceSlot.contains(button) && !!(button.compareDocumentPosition(voiceSlot) & Node.DOCUMENT_POSITION_FOLLOWING),
+        );
+        if (hasPrecedingButton) return { container: row, before: voiceSlot };
+        voiceSlot = row;
       }
     }
   }
 
-  // Strategy 4: walk up from #prompt-textarea, find ancestor with ≥2 direct children
-  const textarea = document.getElementById("prompt-textarea");
-  if (!textarea) return null;
-
-  let el: HTMLElement | null = textarea.parentElement as HTMLElement | null;
-  while (el && el !== document.body) {
-    if (el.children.length >= 2) {
-      const lastChild = el.children[el.children.length - 1] as HTMLElement;
-      return { container: el, before: lastChild };
+  const actionSlots = composer.querySelectorAll<HTMLElement>(
+    '[data-testid="composer-speech-button-container"], [class~="[grid-area:trailing]"]',
+  );
+  for (const slot of actionSlots) {
+    if (!isVisible(slot)) continue;
+    if (slot.dataset.testid === "composer-speech-button-container") {
+      return { container: slot.parentElement!, before: slot };
     }
-    el = el.parentElement as HTMLElement | null;
+    return { container: slot, before: slot.firstElementChild };
   }
 
-  return null;
+  const actions = composer.querySelectorAll<HTMLElement>(
+    '#composer-submit-button, button[name="composer-expanded"], [data-testid="send-button"], [data-testid="composer-speech-button"], ' +
+    '[data-testid="voice-input-button"], button[aria-label="Start Voice"], ' +
+    'button[aria-label="Send message"], button[aria-label="Send prompt"], button[aria-label="傳送訊息"], ' +
+    'button[aria-label="送信"], button[aria-label^="Dictation"], button[aria-label="Dictate button"]',
+  );
+  for (const action of actions) {
+    if (!isVisible(action)) continue;
+    let slot = action;
+    while (slot.parentElement && slot.parentElement !== composer && slot.parentElement.childElementCount === 1) {
+      slot = slot.parentElement;
+    }
+    return { container: slot.parentElement!, before: slot };
+  }
+
+  // A composer can hydrate before its toolbar, or use unrecognised controls.
+  return { container: composer, before: null };
 }
 
 // ─── Smart Sync Engine — DOM Scanner ─────────────────────────────────────────
@@ -316,6 +261,7 @@ function sendDomSync(messages: DomMessage[]): void {
     {
       type: "DOM_SYNC",
       payload: {
+        visitStartedAt: conversationVisitStartedAt(),
         messages,
         provider: "openai",
         url: window.location.href,
@@ -335,84 +281,59 @@ function sendDomSync(messages: DomMessage[]): void {
 }
 
 // ─── Sync Trigger Logic ───────────────────────────────────────────────────────
-// We scan only when the page is "fresh":
-//   - True page load / hard refresh: performance.navigation.type !== 1 (back/fwd)
-//     OR simply navigation to a conversation URL for the first time this SW lifetime.
-//   - SPA navigation (pushState): the URL's sessionId changes.
-//
-// We track which sessionIds we've already scanned in this content-script lifetime
-// (in-memory; cleared on hard refresh automatically).
+// Scan once on each visit, including SPA navigation back to the same chat.
+// Cancel work scheduled by the previous route before inspecting the new DOM.
+let scanSession: string | null = null;
+let cancelScan: (() => void) | undefined;
 
-const _scannedSessions = new Set<string>();
-
-/**
- * Wait until at least one [data-message-id] element is present in the DOM,
- * then run the scan. Uses a MutationObserver with a 15s safety timeout.
- *
- * ChatGPT streams messages progressively — the first [data-message-id] node
- * appears well before the full conversation finishes rendering. We add a small
- * extra delay (800 ms) after first detection to let more bubbles render.
- */
-function waitForMessageNodesAndScan(sessionId: string): void {
-  // If messages are already in the DOM, scan after a short settle delay
-  if (document.querySelector("[data-message-id]")) {
-    setTimeout(() => {
-      if (_scannedSessions.has(sessionId)) return;
-      _scannedSessions.add(sessionId);
-      const messages = scanDomMessages(sessionId);
-      sendDomSync(messages);
-    }, 800);
-    return;
-  }
-
-  // Otherwise observe the DOM until the first message bubble appears
-  let settled = false;
-  const timeout = setTimeout(() => {
-    // Safety timeout — give up after 15s to avoid leaking the observer
-    observer.disconnect();
-  }, 15_000);
-
-  const observer = new MutationObserver(() => {
-    if (settled) return;
-    if (!document.querySelector("[data-message-id]")) return;
-    settled = true;
-    observer.disconnect();
-    clearTimeout(timeout);
-
-    // Short extra delay so more bubbles can render before we snapshot
-    setTimeout(() => {
-      if (_scannedSessions.has(sessionId)) return;
-      _scannedSessions.add(sessionId);
-      const messages = scanDomMessages(sessionId);
-      sendDomSync(messages);
-    }, 800);
-  });
-
-  observer.observe(document.body, { childList: true, subtree: true });
-}
-
-/**
- * Run a DOM scan for the current conversation if we haven't done so yet.
- * Safe to call multiple times — only runs once per sessionId per page lifetime.
- */
 function maybeScanCurrentConversation(): void {
   const sessionId = extractSessionId();
-  if (!sessionId) return; // Not on a /c/<uuid> page
-  if (_scannedSessions.has(sessionId)) return; // Already scanned this session
+  if (sessionId === scanSession) return;
+  cancelScan?.();
+  scanSession = sessionId;
+  if (!sessionId) return;
 
-  waitForMessageNodesAndScan(sessionId);
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  const observer = new MutationObserver(waitForMessages);
+  const timeout = setTimeout(() => observer.disconnect(), 15_000);
+  cancelScan = () => {
+    observer.disconnect();
+    clearTimeout(timeout);
+    clearTimeout(settleTimer);
+  };
+
+  function waitForMessages(): void {
+    if (!document.querySelector("[data-message-id]")) return;
+    observer.disconnect();
+    clearTimeout(timeout);
+    settleTimer = setTimeout(() => {
+      if (sessionId && extractSessionId() === sessionId) sendDomSync(scanDomMessages(sessionId));
+    }, 800);
+  }
+
+  observer.observe(document.body, { childList: true, subtree: true });
+  waitForMessages();
 }
 
 // ─── DOM Injection ────────────────────────────────────────────────────────────
 
+let mountedEditor: HTMLElement | null = null;
+let recallWrapper: HTMLElement | null = null;
+
 function tryInjectButton(): void {
-  if (document.getElementById(BUTTON_ID)) return;
-
-  const point = findInsertionPoint();
-  if (!point) return;
-
-  const btn = createRecallButton();
-  point.container.insertBefore(btn, point.before);
+  const editor = findEditor();
+  if (editor !== mountedEditor) {
+    recallWrapper?.remove();
+    recallWrapper = null;
+    mountedEditor = editor ?? null;
+  }
+  if (!editor) return;
+  const { container, before } = findInsertionPoint(editor);
+  recallWrapper ??= createRecallButton(editor);
+  if (recallWrapper.parentElement !== container ||
+      (before !== recallWrapper && recallWrapper.nextElementSibling !== before)) {
+    container.insertBefore(recallWrapper, before);
+  }
 }
 
 // ─── SPA Navigation Observer ──────────────────────────────────────────────────
@@ -444,7 +365,14 @@ const observer = new MutationObserver(scheduleInjection);
 
 function start(): void {
   tryInjectButton();
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, {
+    childList: true, subtree: true, attributes: true,
+    attributeFilter: ["hidden", "inert", "aria-hidden", "contenteditable"],
+  });
+  document.addEventListener("input", event => {
+    if (event.target === mountedEditor) scheduleInjection();
+  }, true);
+  window.addEventListener("resize", scheduleInjection);
 
   // Scan on initial page load (covers hard refresh and direct link navigation)
   maybeScanCurrentConversation();

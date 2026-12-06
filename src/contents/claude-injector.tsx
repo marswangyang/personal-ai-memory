@@ -114,7 +114,7 @@ function findInsertionPoint(): {
     const parent = modelBtn.parentElement as HTMLElement;
     // The audio button is the next sibling of the model selector inside the same row
     const audioBtn = parent.querySelector<HTMLElement>(
-      "button.h-8.rounded-lg.overflow-hidden",
+      ":scope > button.h-8.rounded-lg.overflow-hidden",
     );
     if (audioBtn) {
       return { container: parent, before: audioBtn };

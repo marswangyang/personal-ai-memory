@@ -110,7 +110,7 @@ export function startOnboardingHighlight(buttonId: string): boolean {
   document.documentElement.appendChild(arrow)
 
   // rAF loop: keep fixed elements positioned above the wrapper
-  let rafId: number
+  const anchor = wrapper as HTMLElement & { _aimRafId?: number }
   function positionOverlays(): void {
     const rect = wrapper!.getBoundingClientRect()
     if (rect.width === 0 && rect.height === 0) {
@@ -127,11 +127,9 @@ export function startOnboardingHighlight(buttonId: string): boolean {
     arrow.style.top = `${rect.top - 10 - 32}px` // 32px ≈ tooltip height
     arrow.style.left = `${rect.left + rect.width / 2}px`
     arrow.style.transform = 'translateX(-50%)'
-    rafId = requestAnimationFrame(positionOverlays)
+    anchor._aimRafId = requestAnimationFrame(positionOverlays)
   }
-  rafId = requestAnimationFrame(positionOverlays)
-  // Store rafId so stopOnboardingHighlight can cancel it
-  ;(wrapper as HTMLElement & { _aimRafId?: number })._aimRafId = rafId
+  anchor._aimRafId = requestAnimationFrame(positionOverlays)
   return true
 }
 
@@ -161,24 +159,22 @@ export function stopOnboardingHighlight(buttonId: string): void {
  * Tries to start the highlight, retrying via MutationObserver if the button
  * isn't in the DOM yet (e.g. Gemini only renders its toolbar after input).
  */
-function startOnboardingHighlightWhenReady(buttonId: string): void {
+function startOnboardingHighlightWhenReady(buttonId: string): (() => void) | undefined {
   if (startOnboardingHighlight(buttonId) !== false) return // already attached or succeeded
 
   // Button not yet in DOM — observe until it appears (max 30 s)
-  let settled = false
-  const timeout = setTimeout(() => {
-    obs.disconnect()
-  }, 30_000)
-
   const obs = new MutationObserver(() => {
-    if (settled) return
     if (!document.getElementById(buttonId)) return
-    settled = true
-    obs.disconnect()
-    clearTimeout(timeout)
+    cancel()
     startOnboardingHighlight(buttonId)
   })
+  const cancel = () => {
+    obs.disconnect()
+    clearTimeout(timeout)
+  }
+  const timeout = setTimeout(cancel, 30_000)
   obs.observe(document.body, { childList: true, subtree: true })
+  return cancel
 }
 
 /**
@@ -188,22 +184,21 @@ function startOnboardingHighlightWhenReady(buttonId: string): void {
  * Call this once from each injector's start() function.
  */
 export function watchOnboardingStep3(buttonId: string): void {
-  // Check current state on load
-  chrome.storage.local.get('onboarding_step3_active', (r) => {
-    if (r['onboarding_step3_active']) {
-      startOnboardingHighlightWhenReady(buttonId)
+  let cancelPending: (() => void) | undefined
+  let changed = false
+  function update(active: boolean) {
+    cancelPending?.()
+    cancelPending = undefined
+    if (active) cancelPending = startOnboardingHighlightWhenReady(buttonId)
+    else stopOnboardingHighlight(buttonId)
+  }
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && 'onboarding_step3_active' in changes) {
+      changed = true
+      update(!!changes.onboarding_step3_active.newValue)
     }
   })
-
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return
-    if ('onboarding_step3_active' in changes) {
-      const newVal = changes['onboarding_step3_active']?.newValue
-      if (newVal) {
-        startOnboardingHighlightWhenReady(buttonId)
-      } else {
-        stopOnboardingHighlight(buttonId)
-      }
-    }
+  chrome.storage.local.get('onboarding_step3_active', (r) => {
+    if (!changed && r.onboarding_step3_active) update(true)
   })
 }

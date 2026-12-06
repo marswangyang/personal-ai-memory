@@ -38,6 +38,7 @@ export interface MemoryRecord {
   // Status Flags
   isPartial: boolean
   isDeleted: boolean
+  deletedAt?: number
   /** True if this record has been superseded by a newer edit of the same parentMessageId */
   isSuperseded: boolean
 

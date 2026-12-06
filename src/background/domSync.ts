@@ -4,7 +4,7 @@ import { expandToChunks } from "./chunking";
 import { queueEmbedding } from "./offscreen";
 import { safeAddRecord, isCaptureEnabled, db } from "./db";
 import { miniSearch } from "./search";
-import { normalizeContent } from "./adapters/base";
+import { reconcileHistory } from "./history";
 
 // ─── DOM Sync Handler ─────────────────────────────────────────────────────────
 // Processes historical messages discovered by the DOM scanner in chatgpt-injector.
@@ -69,22 +69,12 @@ export async function handleDomSync(
     return { type: "DOM_SYNC_RESPONSE", payload: { queued: 0, skipped: 0 } };
   }
 
-  // Bulk deduplication — one DB round-trip for all message IDs
-  const allIds = messages.map((m) => m.messageId);
-  const newIds = new Set(await db.filterNewMessageIds(allIds));
-
-  const newMessages = messages.filter((m) => newIds.has(m.messageId));
-
-  // Gemini migration dedup: existing records may have random XHR-captured UUIDs
-  // that ID-based dedup cannot match. Filter by content to prevent duplicates.
-  let filteredMessages = newMessages;
-  if (provider === 'google' && newMessages.length > 0) {
-    const sessionId = newMessages[0].sessionId;
-    const existingContent = await db.getSessionContentSet(sessionId);
-    if (existingContent.size > 0) {
-      filteredMessages = newMessages.filter((m) => !existingContent.has(normalizeContent(m.content)));
-    }
-  }
+  const { newIds, restoredCount } = await reconcileHistory(
+    messages.map((m) => ({ ...m, id: m.messageId })),
+    message.payload.visitStartedAt,
+  );
+  const filteredMessages = messages.filter((m) => newIds.has(m.messageId));
+  if (restoredCount && !filteredMessages.length) onNewMessages?.();
   const skipped = messages.length - filteredMessages.length;
 
   const now = Date.now();

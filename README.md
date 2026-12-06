@@ -14,7 +14,6 @@
 [![Gemini](https://img.shields.io/badge/Gemini-supported-4285F4?logo=google&logoColor=white)](https://gemini.google.com)
 [![Perplexity](https://img.shields.io/badge/Perplexity-supported-20808D?logo=perplexity&logoColor=white)](https://perplexity.ai)
 [![Grok](https://img.shields.io/badge/Grok-supported-000000?logo=x&logoColor=white)](https://grok.com)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 🌐 [繁體中文](README-multi-lan/README.zh-TW.md) | [简体中文](README-multi-lan/README.zh-CN.md) | [English](README-multi-lan/README.en.md) | [日本語](README-multi-lan/README.ja.md) | [한국어](README-multi-lan/README.ko.md) | [Español](README-multi-lan/README.es.md) | [Français](README-multi-lan/README.fr.md) | [Deutsch](README.de.md)
 
@@ -22,6 +21,15 @@
 
 
 </div>
+
+> [!IMPORTANT]
+> **Final version and end of support**
+>
+> This is the final version of Personal AI Memory. The source code will remain available on GitHub. We are ending active development and will no longer provide updates, bug fixes, or user support. Thank you to everyone who used the extension and shared feedback.
+>
+> **最終版本與停止支援**
+>
+> 這是 Personal AI Memory 的最後一個版本。原始碼會繼續保留在 GitHub。專案將停止維護，未來不再提供更新、錯誤修正或使用支援。謝謝每一位使用這個擴充功能並提供回饋的朋友。
 
 ---
 
@@ -43,11 +51,11 @@ https://github.com/user-attachments/assets/d2aef66f-30b0-459c-8a92-64b8f5617bf6
 
 Install directly from the [Chrome Web Store](https://chromewebstore.google.com/detail/personal-ai-memory-local/cjkjgbddkaoogdbfffiooeppnmbplpnh).
 
-> **Note:** The Chrome Web Store version may lag behind the latest release. For the newest features, download the latest `.zip` from the [Releases](../../releases) page and load it manually (see below).
+> The final source version is on the GitHub `main` branch. To use that version, follow the build-from-source steps below. The [Releases](../../releases) page contains previously published packages.
 
-### Manual Install from Release
+### Manual Install from a Previously Published Package
 
-1. Go to the [Releases](../../releases) page and download the latest `.zip`
+1. Go to the [Releases](../../releases) page and download the `.zip` for the version you want
 2. Unzip the file
 3. Open Chrome → `chrome://extensions/`
 4. Toggle **Developer mode** on (top-right)
@@ -200,7 +208,7 @@ This extension intercepts your AI conversations. Here is exactly what it does an
 | Where is data stored? | **Browser-local IndexedDB only** (`AIMemoryDB`) — never leaves your device |
 | Does it make network requests? | **Conversation data never leaves your device.** Two types of optional network requests occur: (1) ONNX model download on first run; (2) anonymous usage analytics (if enabled) — event names only, no conversation content, no URLs, no personal data. Analytics can be disabled in Settings → Privacy. |
 | Can websites see my memories? | No. Data is isolated in the extension's storage, inaccessible to page scripts. |
-| Can I delete my data? | Yes — soft-delete individual records from the floating panel, or clear all via DevTools → IndexedDB. |
+| Can I delete my data? | Use × in the memory list to remove a record. If you reopen the original chat, the extension can capture the message again. To clear all local memories, use Settings → Delete all memories. |
 
 > **Treat this extension like a local diary.** It sees everything you type and receive on supported AI sites. Review the source code if you have concerns.
 
@@ -309,15 +317,6 @@ pnpm test:e2e          # E2E tests (Playwright — run pnpm build first)
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
-
----
-
-## Contributing
-
-PRs and issues are welcome! Please open an issue to discuss significant changes before submitting a PR.
-
-- Bug reports: [open an issue](../../issues)
-- Feature requests: [open an issue](../../issues)
 
 ---
 

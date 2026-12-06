@@ -34,6 +34,7 @@ export async function maybeFetchPerplexityThreadHistory(
   pageUrl: string,
   handleCapture: (msg: CaptureMessage) => Promise<unknown>,
 ): Promise<void> {
+  const visitStartedAt = Date.now();
   const slug = extractPerplexityThreadSlug(pageUrl);
   if (!slug) return;
 
@@ -113,6 +114,7 @@ export async function maybeFetchPerplexityThreadHistory(
       type: "CAPTURE_MESSAGE",
       payload: {
         provider: "perplexity",
+        visitStartedAt,
         rawData: data,
         url: restUrl,
         timestamp: Date.now(),
