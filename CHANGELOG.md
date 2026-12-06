@@ -1,5 +1,14 @@
 # Changelog
 
+### v0.0.8 — 2026-12-06
+
+This is the final version of Personal AI Memory. Thank you for using the extension and sharing your feedback.
+
+- Fixed Recall placement and availability in ChatGPT and Perplexity, and toolbar compatibility in Claude and Gemini.
+- Reopening a conversation can capture deleted memories again. Gemini also retains assistant text that arrives after a streaming pause.
+- Added a **Next** button to onboarding steps 2 and 3, with progress shared between the setup tab and the in-page guide.
+- Fixed memory list search for older records, keyword Recall for records without embeddings, and restoring backups that contain only favorite prompts or folders.
+
 ### v0.0.7 — 2026-03-23
 - **New:** Infinite scroll in Memory List — older conversations load automatically as you scroll
 - **New:** Import deduplication — already-imported records are skipped; the success message shows how many were skipped

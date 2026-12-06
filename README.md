@@ -25,11 +25,11 @@
 > [!IMPORTANT]
 > **Final version and end of support**
 >
-> This is the final version of Personal AI Memory. The source code will remain available on GitHub. We are ending active development and will no longer provide updates, bug fixes, or user support. Thank you to everyone who used the extension and shared feedback.
+> Personal AI Memory v0.0.8 is the final release. The source code will remain available on GitHub. We are ending active development and will no longer provide updates, bug fixes, or user support. Thank you to everyone who used the extension and shared feedback.
 >
 > **最終版本與停止支援**
 >
-> 這是 Personal AI Memory 的最後一個版本。原始碼會繼續保留在 GitHub。專案將停止維護，未來不再提供更新、錯誤修正或使用支援。謝謝每一位使用這個擴充功能並提供回饋的朋友。
+> Personal AI Memory v0.0.8 是最後一個版本。原始碼會繼續保留在 GitHub。專案將停止維護，未來不再提供更新、錯誤修正或使用支援。謝謝每一位使用這個擴充功能並提供回饋的朋友。
 
 ---
 
@@ -51,11 +51,11 @@ https://github.com/user-attachments/assets/d2aef66f-30b0-459c-8a92-64b8f5617bf6
 
 Install directly from the [Chrome Web Store](https://chromewebstore.google.com/detail/personal-ai-memory-local/cjkjgbddkaoogdbfffiooeppnmbplpnh).
 
-> The final source version is on the GitHub `main` branch. To use that version, follow the build-from-source steps below. The [Releases](../../releases) page contains previously published packages.
+> The final version is available as a ZIP on [GitHub Releases](https://github.com/marswangyang/personal-ai-memory/releases/tag/v0.0.8). The Chrome Web Store listing may show an earlier version.
 
-### Manual Install from a Previously Published Package
+### Manual Install from GitHub
 
-1. Go to the [Releases](../../releases) page and download the `.zip` for the version you want
+1. Download `Personal-AI-Memory-v0.0.8.zip` from the [v0.0.8 release](https://github.com/marswangyang/personal-ai-memory/releases/tag/v0.0.8)
 2. Unzip the file
 3. Open Chrome → `chrome://extensions/`
 4. Toggle **Developer mode** on (top-right)
